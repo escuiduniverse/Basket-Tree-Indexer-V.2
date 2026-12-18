@@ -26,5 +26,3 @@ Version 2 of the Basket Indexer series (`escuiduniverse/basket-indexer-2`), evol
    - Click any folder's **`+`** / **`-`** toggle to expand or collapse nested branches; the root folder starts open.
 5. **Scan another folder:** Click **Scan Folder** again to replace the current tree with a new directory—no files are uploaded to a server.
 ```[cite: 3]
-
-If you want to link straight back to your first repo in the same file, you can also drop a one-line footer right beneath it: `Based on the static layout in [basket-indexer-1](https://github.com/escuiduniverse/basket-indexer-1).`[cite: 2, 3]
