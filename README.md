@@ -25,4 +25,3 @@ Version 2 of the Basket Indexer series (`escuiduniverse/basket-indexer-2`), evol
    - Each filename includes a compact extension badge (such as `PDF`, `TXT`, `JPG`, or `FILE`).
    - Click any folder's **`+`** / **`-`** toggle to expand or collapse nested branches; the root folder starts open.
 5. **Scan another folder:** Click **Scan Folder** again to replace the current tree with a new directory—no files are uploaded to a server.
-```[cite: 3]
