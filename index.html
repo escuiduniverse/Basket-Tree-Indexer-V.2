@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Folder Tree Scanner</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 32px;
+      font-size: 15px;
+      color: #222;
+    }
+
+    .toolbar {
+      margin-bottom: 20px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: 8px 14px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+      border: 1px solid #444;
+      background: #f4f4f4;
+      border-radius: 4px;
+    }
+
+    button:hover {
+      background: #e8e8e8;
+    }
+
+    .hint {
+      font-size: 13px;
+      color: #666;
+    }
+
+    /* Tree layout */
+    ul.tree, ul.tree ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    ul.tree ul {
+      margin-left: 10px;
+      padding-left: 24px;
+      border-left: 2px solid #666;
+    }
+
+    ul.tree li {
+      position: relative;
+      padding: 5px 0;
+    }
+
+    ul.tree ul li::before {
+      content: "";
+      position: absolute;
+      top: 16px;
+      left: -24px;
+      width: 19px;
+      height: 2px;
+      background-color: #666;
+    }
+
+    ul.tree ul li:last-child::after {
+      content: "";
+      position: absolute;
+      top: 18px;
+      left: -26px;
+      bottom: 0;
+      width: 4px;
+      background-color: #fff;
+    }
+
+    summary {
+      cursor: pointer;
+      list-style: none;
+      display: inline-flex;
+      align-items: center;
+      font-weight: bold;
+      user-select: none;
+    }
+
+    summary::-webkit-details-marker {
+      display: none;
+    }
+
+    summary::before {
+      content: "+";
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      width: 18px;
+      height: 18px;
+      margin-right: 8px;
+      border: 1px solid #555;
+      background-color: #f4f4f4;
+      font-family: monospace;
+      font-size: 14px;
+    }
+
+    details[open] > summary::before {
+      content: "-";
+    }
+
+    ul.tree ul li:has(> details)::before {
+      width: 10px;
+    }
+
+    .file-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ext {
+      font-size: 12px;
+      color: #666;
+      background: #f0f0f0;
+      padding: 1px 6px;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="toolbar">
+    <button id="scanBtn" type="button">Scan Folder</button>
+    <input id="fallbackInput" type="file" webkitdirectory directory multiple style="display: none;">
+    <span id="status" class="hint">Click "Scan Folder" and choose a directory to build the tree.</span>
+  </div>
+
+  <div id="treeContainer"></div>
+
+  <script>
+    const scanBtn = document.getElementById('scanBtn');
+    const fallbackInput = document.getElementById('fallbackInput');
+    const treeContainer = document.getElementById('treeContainer');
+    const statusEl = document.getElementById('status');
+
+    // Helper: get file extension badge (e.g., PDF, TXT, JPG)
+    function getExtensionBadge(filename) {
+      const idx = filename.lastIndexOf('.');
+      if (idx <= 0 || idx === filename.length - 1) return 'FILE';
+      return filename.slice(idx + 1).toUpperCase();
+    }
+
+    // Build nested <ul>/<details> DOM from a tree object:
+    // { name, folders: [...], files: [...] }
+    function buildTreeElement(node, isRoot = false) {
+      const ul = document.createElement('ul');
+      ul.className = isRoot ? 'tree' : '';
+
+      const li = document.createElement('li');
+      const details = document.createElement('details');
+      if (isRoot) details.open = true;
+
+      const summary = document.createElement('summary');
+      summary.textContent = node.name;
+      details.appendChild(summary);
+
+      const childUl = document.createElement('ul');
+
+      // Sort folders first, then files alphabetically
+      node.folders.sort((a, b) => a.name.localeCompare(b.name));
+      node.files.sort((a, b) => a.localeCompare(b));
+
+      for (const folder of node.folders) {
+        const subTree = buildTreeElement(folder, false);
+        // Unwrap the inner <li> so nesting stays clean
+        childUl.appendChild(subTree.firstElementChild);
+      }
+
+      for (const fileName of node.files) {
+        const fileLi = document.createElement('li');
+        const span = document.createElement('span');
+        span.className = 'file-item';
+        span.innerHTML = `${escapeHtml(fileName)} <span class="ext">${escapeHtml(getExtensionBadge(fileName))}</span>`;
+        fileLi.appendChild(span);
+        childUl.appendChild(fileLi);
+      }
+
+      details.appendChild(childUl);
+      li.appendChild(details);
+      ul.appendChild(li);
+      return ul;
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Method 1: File System Access API (Chrome, Edge, Opera)
+    async function readDirectoryHandle(dirHandle) {
+      const node = { name: dirHandle.name, folders: [], files: [] };
+
+      for await (const [name, handle] of dirHandle.entries()) {
+        if (handle.kind === 'directory') {
+          node.folders.push(await readDirectoryHandle(handle));
+        } else if (handle.kind === 'file') {
+          node.files.push(name);
+        }
+      }
+      return node;
+    }
+
+    // Method 2: Fallback using webkitRelativePath (Firefox, Safari, etc.)
+    function buildTreeFromFileList(fileList) {
+      const rootName = fileList[0].webkitRelativePath.split('/')[0] || 'Root';
+      const root = { name: rootName, folders: [], files: [] };
+
+      const folderMap = new Map();
+      folderMap.set('', root);
+
+      function getOrCreateFolder(pathParts) {
+        let currentPath = '';
+        let parent = root;
+
+        for (const part of pathParts) {
+          const nextPath = currentPath ? `${currentPath}/${part}` : part;
+          if (!folderMap.has(nextPath)) {
+            const newFolder = { name: part, folders: [], files: [] };
+            parent.folders.push(newFolder);
+            folderMap.set(nextPath, newFolder);
+          }
+          parent = folderMap.get(nextPath);
+          currentPath = nextPath;
+        }
+        return parent;
+      }
+
+      for (const file of fileList) {
+        const parts = file.webkitRelativePath.split('/');
+        parts.shift(); // remove root folder name
+        const fileName = parts.pop();
+        const targetFolder = getOrCreateFolder(parts);
+        targetFolder.files.push(fileName);
+      }
+
+      return root;
+    }
+
+    scanBtn.addEventListener('click', async () => {
+      if ('showDirectoryPicker' in window) {
+        try {
+          const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+          statusEl.textContent = `Scanning "${dirHandle.name}"...`;
+          const treeData = await readDirectoryHandle(dirHandle);
+          treeContainer.innerHTML = '';
+          treeContainer.appendChild(buildTreeElement(treeData, true));
+          statusEl.textContent = `Scanned: ${dirHandle.name}`;
+        } catch (err) {
+          if (err.name !== 'AbortError') {
+            statusEl.textContent = `Could not scan folder: ${err.message}`;
+          }
+        }
+      } else {
+        fallbackInput.click();
+      }
+    });
+
+    fallbackInput.addEventListener('change', (e) => {
+      const files = e.target.files;
+      if (!files || files.length === 0) return;
+      const treeData = buildTreeFromFileList(files);
+      treeContainer.innerHTML = '';
+      treeContainer.appendChild(buildTreeElement(treeData, true));
+      statusEl.textContent = `Scanned: ${treeData.name} (${files.length} files)`;
+    });
+  </script>
+
+</body>
+</html>
